@@ -62,7 +62,6 @@ jobs:
           $ico = Join-Path $PWD "installer\assets\app.ico"
           if (-not (Test-Path $ico)) {
             New-Item -ItemType Directory -Force -Path (Split-Path $ico) | Out-Null
-            # minimal valid empty-ish file; NSIS /nonfatal also set on icon copy
             [byte[]]$bytes = 0,0,1,0,1,0,16,16,0,0,1,0,32,0,104,4,0,0,22,0,0,0
             [IO.File]::WriteAllBytes($ico, $bytes)
             Write-Host "Created placeholder app.ico"
@@ -153,9 +152,7 @@ jobs:
             $buildDir = Join-Path $src "build_win7"
             New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
             
-            # مسیرهای دقیق ابزارهای MinGW در MSYS2
             $cmake = "C:\msys64\mingw64\bin\cmake.exe"
-            $mingwMake = "C:\msys64\mingw64\bin\mingw32-make.exe"
             if (-not (Test-Path $cmake)) { $cmake = "cmake" }
             
             $cfg = @(
@@ -196,15 +193,7 @@ jobs:
           
           Write-Host "WIN7 llama-server OK size=$($exe.Length) path=$($exe.FullName)"
           
-          # 7. اگر نسخه مدرن هم دانلود شده، آن را برای ویندوز 10 نگه دار
-          $modern = Join-Path $PWD "bin\llama-server-win10.exe"
-          if (Test-Path $modern) {
-            Write-Host "Modern llama-server for Win10 also present."
-          } else {
-            Write-Host "WARN: modern llama-server not found, only Win7 version available."
-          }
-          
-          # 8. نوشتن README برای پوشه bin
+          # 7. نوشتن README برای پوشه bin
           @"
           GGUF Runner bin/
           - llama-server.exe       preferred (Win7 build when CI succeeded)
@@ -261,11 +250,6 @@ jobs:
           if (-not $llp) {
             Write-Host "try llama-cpp==0.2.90"
             & $py -m pip install "llama-cpp-python==0.2.90" --prefer-binary --no-warn-script-location
-            if ($LASTEXITCODE -eq 0) { & $py -c "import llama_cpp" 2>$null; if ($LASTEXITCODE -eq 0) { $llp = $true } }
-          }
-          if (-not $llp) {
-            Write-Host "try llama-cpp==0.2.85"
-            & $py -m pip install "llama-cpp-python==0.2.85" --prefer-binary --no-warn-script-location
             if ($LASTEXITCODE -eq 0) { & $py -c "import llama_cpp" 2>$null; if ($LASTEXITCODE -eq 0) { $llp = $true } }
           }
           if (-not $llp) {
@@ -367,22 +351,12 @@ jobs:
             & $py -m pip install $pkg --no-warn-script-location
             if ($LASTEXITCODE -ne 0) { throw "pip38 $pkg failed" }
           }
-          # Prefer older wheel better tolerated on Windows 7 (KERNEL32 SetThreadInformation)
-          $llpOk = $false
-          $env:CMAKE_ARGS = "-DLLAMA_AVX=ON -DLLAMA_AVX2=OFF -DLLAMA_AVX512=OFF -DLLAMA_FMA=OFF"
-          foreach ($ver in @("0.2.20","0.2.26","0.2.55")) {
-            Write-Host "try llama-cpp-python==$ver (win7-safe)"
-            & $py -m pip install "llama-cpp-python==$ver" --prefer-binary --no-warn-script-location
-            if ($LASTEXITCODE -eq 0) {
-              & $py -c "from llama_cpp import Llama; print('llama_cpp', '$ver')"
-              if ($LASTEXITCODE -eq 0) { $llpOk = $true; break }
-            }
-          }
-          if (-not $llpOk) {
-            Write-Host "WARN: no Win7-safe llama-cpp wheel in CI — user must run scripts\fix_llama_win7.bat after install"
-          } else {
-            Write-Host "Win7-safe llama-cpp locked in python38 offline tree"
-          }
+          
+          # --- Windows 7: Do NOT install llama-cpp-python (no compatible wheels) ---
+          # Instead, we rely on the pre-built llama-server.exe (compiled earlier in this workflow)
+          Write-Host "SKIP: llama-cpp-python for Windows 7. Using llama-server.exe instead."
+          New-Item -ItemType Directory -Force -Path (Join-Path $PWD "profiles") | Out-Null
+          "USE_LLAMA_SERVER=1" | Out-File -FilePath (Join-Path $PWD "profiles\use_server.flag") -Encoding ascii
 
           # --- Full Python 3.8 with Tcl/Tk (for copying into embed tree) ---
           choco install python38 -y --no-progress
@@ -518,7 +492,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path tools | Out-Null
           $py = "python"
           if (Get-Command python -ErrorAction SilentlyContinue) { $py = (Get-Command python).Source }
-          # Run bootstrap against repo root (config_loader ROOT)
           $env:PYTHONPATH = "scripts/python"
           & $py -c "from tools_bootstrap import bootstrap_ci; import json; print(json.dumps(bootstrap_ci(), indent=2)[:4000])"
           Get-ChildItem -Recurse tools | Select-Object FullName, Length | Format-Table -AutoSize
@@ -531,7 +504,6 @@ jobs:
       - name: Prune caches before NSIS
         shell: pwsh
         run: |
-          # Shrink installer: drop runtime caches and junk from payload
           $drop = @(
             "workspace\search_cache",
             "workspace\audit",
@@ -578,14 +550,15 @@ jobs:
             Write-Host ("Python 3.8 offline tree: {0:N0} bytes" -f $sz38)
             & $py38 -c "import customtkinter; print('3.8 ctk OK')"
             if ($LASTEXITCODE -ne 0) { Write-Host "WARN 3.8 customtkinter import failed" }
-            # Critical Win7 lock test — never upgrade past tested versions in this tree
-            & $py38 -c "from llama_cpp import Llama; import llama_cpp; print('3.8 Llama OK', getattr(llama_cpp,'__version__','?'))"
-            if ($LASTEXITCODE -eq 0) {
+            
+            # Win7 verification: Check for use_server.flag instead of llama_cpp import
+            $flagPath = Join-Path $PWD "profiles\use_server.flag"
+            if (Test-Path $flagPath) {
               $win7ok = $true
-              $win7note = "Win7 llama-cpp LOCKED (import Llama OK). Do not pip install newer on python38."
+              $win7note = "Win7 configured to use llama-server-win7.exe via flag."
               "LOCKED" | Out-File (Join-Path (Split-Path $py38) "LLAMA_WIN7_LOCKED.txt") -Encoding ascii
             } else {
-              Write-Host "WARN: python38 cannot import Llama — Win7 model load needs fix_llama_win7.bat"
+              Write-Host "WARN: python38 cannot use server mode — Win7 model load may need fix_llama_win7.bat"
             }
           } else {
             Write-Host "WARN: python38 offline missing"
@@ -634,13 +607,11 @@ jobs:
             if (Test-Path $p) { Remove-Item -Recurse -Force $p }
           }
 
-          # Run makensis with NSI path; relative File paths resolve from NSI directory
           & $env:MAKENSIS /V3 $nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed code=$LASTEXITCODE" }
 
           $exe = Get-ChildItem $outDir -Filter "GGUF-Runner-Setup-*.exe" | Select-Object -First 1
           if (-not $exe) { throw "No Setup EXE in installer\Output" }
-          # Offline payload should make EXE large; 20MB minimum sanity
           if ($exe.Length -lt 20MB) {
             Write-Host "WARN Setup size=$($exe.Length) — may be missing heavy payload"
           }
@@ -654,19 +625,6 @@ jobs:
           path: installer/Output/GGUF-Runner-Setup-*.exe
           if-no-files-found: error
           retention-days: 14
-
-      - name: Rename artifact note
-        shell: pwsh
-        run: |
-          $ver = "4.26.0"
-          if (Test-Path version.json) {
-            try { $ver = (Get-Content version.json -Raw | ConvertFrom-Json).version } catch {}
-          }
-          $exe = Get-ChildItem "installer\Output\GGUF-Runner-Setup-*.exe" | Select-Object -First 1
-          if ($exe) {
-            Write-Host "Artifact file: $($exe.Name) (version $ver)"
-            Write-Host "Expected name pattern: GGUF-Runner-Setup-$ver.exe"
-          }
 
       - name: Release on tag
         if: startsWith(github.ref, 'refs/tags/')

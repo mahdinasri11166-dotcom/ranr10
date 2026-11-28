@@ -110,90 +110,110 @@ jobs:
 
       - name: Build Win7-compatible llama-server (Amengh fork)
         shell: pwsh
-        continue-on-error: true
+        # continue-on-error حذف شد تا در صورت شکست، کل بیلد متوقف شود
         run: |
           New-Item -ItemType Directory -Force -Path bin | Out-Null
-          # MSYS2 MinGW toolchain
+          
+          # 1. نصب MSYS2 (در صورت نیاز)
           if (-not (Test-Path "C:\msys64\usr\bin\bash.exe")) {
             Write-Host "Installing MSYS2..."
             choco install msys2 -y --no-progress
           }
           $bash = "C:\msys64\usr\bin\bash.exe"
           if (-not (Test-Path $bash)) { throw "MSYS2 bash missing" }
+          
+          # 2. نصب پیش‌نیازهای کامپایل (GCC, CMake, Make)
+          Write-Host "Installing MinGW toolchain..."
           & $bash -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-make git"
+          
+          # 3. دریافت کد منبع فورک ویندوز ۷
           $src = Join-Path $PWD "_llama_win7_src"
           if (Test-Path $src) { Remove-Item -Recurse -Force $src }
           git clone --depth 1 https://github.com/Amengh/llama.cpp-windows7.git $src
           if (-not (Test-Path $src)) { throw "clone failed" }
-          # Prefer project build script if present
+          
+          # 4. استفاده از اسکریپت بیلد اختصاصی فورک (پایدارترین روش)
           $buildBat = Join-Path $src "build_win7_final.bat"
           $built = $false
           if (Test-Path $buildBat) {
-            Write-Host "Running build_win7_final.bat"
+            Write-Host "Running build_win7_final.bat (official fork script)..."
             Push-Location $src
             try {
               cmd /c "build_win7_final.bat"
-            } catch { Write-Host $_ }
+              if ($LASTEXITCODE -eq 0) { $built = $true }
+            } catch {
+              Write-Host "build_win7_final.bat failed: $_"
+            }
             Pop-Location
           }
-          # CMake MinGW path (authoritative flags from Amengh docs)
-          $build = Join-Path $src "build_win7"
-          New-Item -ItemType Directory -Force -Path $build | Out-Null
-          $cmake = "C:\msys64\mingw64\bin\cmake.exe"
-          $mingwMake = "C:\msys64\mingw64\bin\mingw32-make.exe"
-          if (-not (Test-Path $cmake)) { $cmake = "cmake" }
-          $cfg = @(
-            "-G", "MinGW Makefiles",
-            "-DCMAKE_BUILD_TYPE=Release",
-            "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=0x0601 -static",
-            "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=0x0601 -static-libgcc -static-libstdc++ -static",
-            "-DCMAKE_EXE_LINKER_FLAGS=-static",
-            "-DLLAMA_WIN7_COMPAT=ON",
-            "-DLLAMA_NATIVE=OFF",
-            "-DBUILD_SHARED_LIBS=OFF",
-            "-DLLAMA_BUILD_TESTS=OFF",
-            "-DLLAMA_BUILD_EXAMPLES=OFF",
-            "-DLLAMA_BUILD_TOOLS=ON",
-            "-DLLAMA_BUILD_SERVER=ON",
-            "-DLLAMA_OPENSSL=OFF"
-          )
-          Write-Host "cmake configure..."
-          & $cmake -S $src -B $build @cfg
-          if ($LASTEXITCODE -ne 0) {
-            # older option names
-            Write-Host "retry cmake with fewer options"
-            & $cmake -S $src -B $build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=0x0601" "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=0x0601 -static-libgcc -static-libstdc++" -DBUILD_SHARED_LIBS=OFF
-          }
-          Write-Host "cmake build..."
-          & $cmake --build $build --config Release -j 4
-          $exe = Get-ChildItem $build -Recurse -Filter "llama-server.exe" | Select-Object -First 1
-          if (-not $exe) { $exe = Get-ChildItem $src -Recurse -Filter "llama-server.exe" | Select-Object -First 1 }
-          if ($exe) {
-            Copy-Item -Force $exe.FullName (Join-Path $PWD "bin\llama-server.exe")
-            Copy-Item -Force $exe.FullName (Join-Path $PWD "bin\llama-server-win7.exe")
-            Get-ChildItem $exe.Directory.FullName -Filter "*.dll" -EA SilentlyContinue | Copy-Item -Force -Destination (Join-Path $PWD "bin")
-            Write-Host "WIN7 llama-server OK size=$($exe.Length) path=$($exe.FullName)"
-            $built = $true
-          } else {
-            Write-Host "WARN: Win7 llama-server build produced no exe"
-          }
-          # If win7 build failed but modern exists, keep modern as llama-server.exe for Win10 users
+          
+          # 5. اگر اسکریپت رسمی کار نکرد، با CMake دستی بیلد کن
           if (-not $built) {
-            $m = Join-Path $PWD "bin\llama-server-win10.exe"
-            if (Test-Path $m) {
-              Copy-Item -Force $m (Join-Path $PWD "bin\llama-server.exe")
-              Write-Host "Fell back to modern llama-server.exe"
+            Write-Host "Official script failed or not found. Trying manual CMake build..."
+            $buildDir = Join-Path $src "build_win7"
+            New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+            
+            # مسیرهای دقیق ابزارهای MinGW در MSYS2
+            $cmake = "C:\msys64\mingw64\bin\cmake.exe"
+            $mingwMake = "C:\msys64\mingw64\bin\mingw32-make.exe"
+            if (-not (Test-Path $cmake)) { $cmake = "cmake" }
+            
+            $cfg = @(
+              "-G", "MinGW Makefiles",
+              "-DCMAKE_BUILD_TYPE=Release",
+              "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=0x0601 -static",
+              "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=0x0601 -static-libgcc -static-libstdc++ -static",
+              "-DCMAKE_EXE_LINKER_FLAGS=-static",
+              "-DLLAMA_WIN7_COMPAT=ON",
+              "-DLLAMA_NATIVE=OFF",
+              "-DBUILD_SHARED_LIBS=OFF",
+              "-DLLAMA_BUILD_TESTS=OFF",
+              "-DLLAMA_BUILD_EXAMPLES=OFF",
+              "-DLLAMA_BUILD_TOOLS=ON",
+              "-DLLAMA_BUILD_SERVER=ON",
+              "-DLLAMA_OPENSSL=OFF"
+            )
+            Write-Host "cmake configure..."
+            & $cmake -S $src -B $buildDir @cfg
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "retry cmake with fewer options"
+              & $cmake -S $src -B $buildDir -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=0x0601" "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=0x0601 -static-libgcc -static-libstdc++" -DBUILD_SHARED_LIBS=OFF
             }
+            Write-Host "cmake build..."
+            & $cmake --build $buildDir --config Release -j 4
+            if ($LASTEXITCODE -eq 0) { $built = $true }
           }
+          
+          # 6. کپی فایل خروجی و بررسی نهایی
+          $exe = Get-ChildItem $src -Recurse -Filter "llama-server.exe" | Select-Object -First 1
+          if (-not $exe) {
+            throw "FATAL: Win7 llama-server build produced no exe. Cannot proceed."
+          }
+          
+          Copy-Item -Force $exe.FullName (Join-Path $PWD "bin\llama-server.exe")
+          Copy-Item -Force $exe.FullName (Join-Path $PWD "bin\llama-server-win7.exe")
+          Get-ChildItem $exe.Directory.FullName -Filter "*.dll" -EA SilentlyContinue | Copy-Item -Force -Destination (Join-Path $PWD "bin")
+          
+          Write-Host "WIN7 llama-server OK size=$($exe.Length) path=$($exe.FullName)"
+          
+          # 7. اگر نسخه مدرن هم دانلود شده، آن را برای ویندوز 10 نگه دار
+          $modern = Join-Path $PWD "bin\llama-server-win10.exe"
+          if (Test-Path $modern) {
+            Write-Host "Modern llama-server for Win10 also present."
+          } else {
+            Write-Host "WARN: modern llama-server not found, only Win7 version available."
+          }
+          
+          # 8. نوشتن README برای پوشه bin
           @"
-GGUF Runner bin/
-- llama-server.exe       preferred (Win7 build when CI succeeded)
-- llama-server-win7.exe  Amengh Win7-compatible build
-- llama-server-win10.exe official ggml CPU build (Win10+)
+          GGUF Runner bin/
+          - llama-server.exe       preferred (Win7 build when CI succeeded)
+          - llama-server-win7.exe  Amengh Win7-compatible build
+          - llama-server-win10.exe official ggml CPU build (Win10+)
 
-On Windows 7 always use TCP host 127.0.0.1 (engine does this).
-Source: https://github.com/Amengh/llama.cpp-windows7
-"@ | Set-Content -Path (Join-Path $PWD "bin\README.txt") -Encoding UTF8
+          On Windows 7 always use TCP host 127.0.0.1 (engine does this).
+          Source: https://github.com/Amengh/llama.cpp-windows7
+          "@ | Set-Content -Path (Join-Path $PWD "bin\README.txt") -Encoding UTF8
 
       - name: Offline Python 3.11 (Win10/11)
         shell: pwsh
@@ -256,8 +276,7 @@ Source: https://github.com/Amengh/llama.cpp-windows7
           if (-not $llp) {
             Write-Host "WARN: llama-cpp-python not in offline tree — post_install_bootstrap on user PC"
             New-Item -ItemType Directory -Force -Path (Join-Path $PWD "profiles") | Out-Null
-            "NEED_LLAMA_CPP=1" | Out-File -FilePath (Join-Path $PWD "profiles
-eed_bootstrap.flag") -Encoding ascii
+            "NEED_LLAMA_CPP=1" | Out-File -FilePath (Join-Path $PWD "profiles/need_bootstrap.flag") -Encoding ascii
           } else {
             Write-Host "llama-cpp-python OK in 3.11 offline tree"
           }
@@ -446,7 +465,6 @@ eed_bootstrap.flag") -Encoding ascii
           Write-Host ("py38 offline bytes={0:N0}" -f $sum)
           if ($sum -lt 8MB) { throw "win7 tree too small" }
 
-
       - name: Offline Argos Translate packs
         shell: pwsh
         run: |
@@ -532,9 +550,7 @@ eed_bootstrap.flag") -Encoding ascii
           }
           Get-ChildItem -Recurse -Filter "__pycache__" -Directory -EA SilentlyContinue | Remove-Item -Recurse -Force -EA SilentlyContinue
           Get-ChildItem -Recurse -Filter "*.pyc" -File -EA SilentlyContinue | Remove-Item -Force -EA SilentlyContinue
-          # Optional: keep tools but skip huge logs
           Write-Host "payload prune done"
-
 
       - name: Verify offline payload (must ship)
         shell: pwsh

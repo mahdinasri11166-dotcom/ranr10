@@ -27,7 +27,7 @@ Unicode true
 !define MUI_ICON "assets\app.ico"
 !define MUI_UNICON "assets\app.ico"
 !define MUI_WELCOMEPAGE_TITLE "${APP_NAME} ${APP_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Team: (newdevelopmentir@gmail.com) · ()$\r$\n$\r$\nOffline-ready install: embedded Python + llama-cpp-python + llama-server. Add .gguf models after install."
+!define MUI_WELCOMEPAGE_TEXT "Team: (newdevelopmentir@gmail.com) Â· ()$\r$\n$\r$\nOffline-ready install: embedded Python + llama-cpp-python + llama-server. Add .gguf models after install."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\LICENSE"
@@ -35,7 +35,7 @@ Unicode true
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\RUN_GUI.bat"
-!define MUI_FINISHPAGE_RUN_TEXT "First Run / تشخیص ویندوز و اجرا"
+!define MUI_FINISHPAGE_RUN_TEXT "First Run / ØªØ´Ø®ÛŒØµ ÙˆÛŒÙ†Ø¯ÙˆØ² Ùˆ Ø§Ø¬Ø±Ø§"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\docs\INSTALL_WINDOWS.md"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Windows install guide"
 !insertmacro MUI_PAGE_FINISH
@@ -80,10 +80,10 @@ Section "Elf Ranr (required)" SecMain
  File "..\CHAT.bat"
  File "..\RUN_GUI.bat"
  File /nonfatal "..\INSTALL.bat"
- File /nonfatal "..\نصب.txt"
+ ; File /nonfatal "..\نصب.txt"  ; کامنت شد چون فایل وجود ندارد
  File "..\SETUP.bat"
- File "..\Elf-Ranr.bat"
- File "..\start.bat"
+ ; File "..\Elf-Ranr.bat"  ; کامنت شد چون فایل وجود ندارد
+ File /nonfatal "..\start.bat"
  File "..\start_multi.bat"
  File "..\stop.bat"
  File "..\settings.bat"
@@ -118,14 +118,14 @@ Section "Elf Ranr (required)" SecMain
  SetOutPath "$INSTDIR\installer\assets"
  File /nonfatal "assets\app.ico"
 
- ; Do NOT File /r payload\*.* — that would duplicate python trees and blow NSIS >2GB mmap limit.
+ ; Do NOT File /r payload\*.* â€” that would duplicate python trees and blow NSIS >2GB mmap limit.
  ; Offline Python 3.11 (Win10/11)
  SetOutPath "$INSTDIR\python"
  File /r "payload\python-offline-amd64\*.*"
 
  ; Offline Python 3.8 (Win7) + tkinter injected in CI
  SetOutPath "$INSTDIR\python38"
- ; Win7 tree optional if CI could not build it — bootstrap fills later
+ ; Win7 tree optional if CI could not build it â€” bootstrap fills later
  File /nonfatal /r "payload\python-offline-win7-amd64\*.*"
 
 
@@ -203,7 +203,7 @@ SectionEnd
 
 Section /o "Optional online update (internet)" SecPrereq
  DetailPrint "Running detect_and_setup.ps1 for $OSLabel $BitsLabel ..."
- ; nsExec plugin not always present — use ExecWait
+ ; nsExec plugin not always present â€” use ExecWait
  ExecWait 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\scripts\detect_and_setup.ps1"' $0
  DetailPrint "Setup exit code: $0"
 SectionEnd
@@ -217,10 +217,10 @@ Section "Uninstall"
  RMDir /r "$INSTDIR\docs"
  RMDir /r "$INSTDIR\profiles"
  RMDir /r "$INSTDIR\installer"
- ; keep models/bin user data by default — remove only app scripts
+ ; keep models/bin user data by default â€” remove only app scripts
  Delete "$INSTDIR\START.bat"
  Delete "$INSTDIR\SETUP.bat"
- Delete "$INSTDIR\Elf-Ranr.bat"
+ ; Delete "$INSTDIR\Elf-Ranr.bat"
  Delete "$INSTDIR\start.bat"
  Delete "$INSTDIR\start_multi.bat"
  Delete "$INSTDIR\stop.bat"

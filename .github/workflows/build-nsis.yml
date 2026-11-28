@@ -610,7 +610,7 @@ jobs:
           & $env:MAKENSIS /V3 $nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed code=$LASTEXITCODE" }
 
-          $exe = Get-ChildItem $outDir -Filter "GGUF-Runner-Setup-*.exe" | Select-Object -First 1
+          $exe = Get-ChildItem $outDir -Filter "Elf-Ranr-Setup-*.exe" | Select-Object -First 1
           if (-not $exe) { throw "No Setup EXE in installer\Output" }
           if ($exe.Length -lt 20MB) {
             Write-Host "WARN Setup size=$($exe.Length) — may be missing heavy payload"
@@ -621,8 +621,8 @@ jobs:
       - name: Upload Setup EXE
         uses: actions/upload-artifact@v4
         with:
-          name: GGUF-Runner-NSIS-Setup
-          path: installer/Output/GGUF-Runner-Setup-*.exe
+          name: Elf-Ranr-NSIS-Setup
+          path: installer/Output/Elf-Ranr-Setup-*.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -630,7 +630,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: installer/Output/GGUF-Runner-Setup-*.exe
+          files: installer/Output/Elf-Ranr-Setup-*.exe
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
